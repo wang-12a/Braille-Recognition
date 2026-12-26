@@ -1,0 +1,14 @@
+{
+  "code": "A08",
+  "validation": 1.0,
+  "parameters": 720794,
+  "test": {
+    "accuracy": 1.0,
+    "loss": 0.012632775271677563,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "count": 234,
+    "correct": 234
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "code": "R10",
+  "validation": 1.0,
+  "parameters": 5915450,
+  "test": {
+    "accuracy": 1.0,
+    "loss": 0.012175058086331073,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "count": 234,
+    "correct": 234
+  }
+}
