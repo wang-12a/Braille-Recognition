@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox, font
 from pathlib import Path
 from PIL import Image, ImageTk
 import config as cfg
-from predict_demo import prepare_input, BraillePredictor, list_available_experiments
+from predict_demo import confidence_level, MIN_CONFIDENCE, prepare_input, BraillePredictor, list_available_experiments
 from experiment_ids import SERIES, records, representatives
 
 GROUPS = [("四种结构", None)] + [
@@ -258,7 +258,11 @@ class BrailleDemoApp:
             self.page=0
             self.current_image_path=path
             self.demo_var.set(path.name if is_demo else CUSTOM_DEMO_PLACEHOLDER)
-            self.pred_main_label.configure(text=f"预测结果   {res['pred_upper']}" if valid else "筛查未通过")
+            title = "筛查未通过"
+            if res["is_braille"]:
+                level = confidence_level(res["confidence"])
+                title = "无法可靠识别" if level == "reject" else f"预测结果   {res['pred_upper']}"
+            self.pred_main_label.configure(text=title)
         except Exception as error:
             if self.predictor is None:
                 raise
@@ -329,7 +333,16 @@ class BrailleDemoApp:
             self.text(560,390,'请裁剪到一个完整的点阵，或选择另一张图片。',22)
             self.button(560,456,210,'重新选择图片',self.open_image,True)
             return
+        level = confidence_level(r['confidence'])
+        if level == 'reject':
+            self.line(560,265,1244,265)
+            self.text(560,327,f"最高置信度低于 {MIN_CONFIDENCE:.0%}，暂不显示字母",28,True)
+            self.text(560,390,'请换一张清晰、完整的单字符盲文图片。',22)
+            self.button(560,456,210,'重新选择图片',self.open_image,True)
+            return
         self.text(1242,217,format(r['confidence'],'.2%'),42,True,'e')
+        if level == 'review':
+            self.text(1242,274,'置信度较低，请核对',21,True,'e')
         self.text(560,274,f"推理耗时 {r['latency_ms']:.1f} ms      设备 {self.predictor.device}",22)
         self.line(560,304,1244,304)
         self.text(560,339,'候选字母概率 · 已提取六点阵' if r.get('card') else '候选字母概率',24,True)

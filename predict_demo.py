@@ -543,14 +543,29 @@ class BraillePredictor:
         }
 
 
+MIN_CONFIDENCE = 0.70
+HIGH_CONFIDENCE = 0.90
+
+def confidence_level(value):
+    # Match float32 at threshold boundaries. Preserve raw results for evaluation.
+    score = np.float32(value)
+    if not np.isfinite(score) or score < np.float32(MIN_CONFIDENCE):
+        return "reject"
+    return "review" if score < np.float32(HIGH_CONFIDENCE) else "normal"
+
+
 def format_result(res):
     """格式化打印单张预测摘要；对分布外/非盲文图像显式标出警告原因。"""
     if not res["is_braille"]:
         return f"[{Path(res['image_path']).name}]  筛查未通过，请选择单个英文盲文字符的图片。"
+    level = confidence_level(res["confidence"])
+    if level == "reject":
+        return f"最高置信度低于 {MIN_CONFIDENCE:.0%}，无法可靠识别，请重新输入图片。"
+    notice = "置信度较低，请核对。 " if level == "review" else ""
     top_str = "  |  ".join(f"{item['letter_upper']}:{item['prob']:.2%}" for item in res["top_k"])
     return (
         f"[{Path(res['image_path']).name}]  [盲文]  "
-        f"预测={res['pred_cn']} ({res['pred_upper']})  "
+        f"{notice}预测={res['pred_cn']} ({res['pred_upper']})  "
         f"置信度={res['confidence']:.2%}  "
         f"耗时={res['latency_ms']:.1f}ms  "
         f"Top5=[{top_str}]"
