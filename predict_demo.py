@@ -163,7 +163,90 @@ def _render_cell(active):
     return out
 
 
+def _size_cell(sample):
+    # Some charts mark inactive positions with smaller black dots.
+    gray = sample.convert('L')
+    if np.percentile(np.asarray(gray), 90) < 180:
+        return None
+    dots = _dot_components(gray.point(lambda v: 0 if v < 128 else 255).convert('RGB'))
+    if len(dots) != 6:
+        return None
+    ordered = sorted(dots, key=lambda t: t[1])
+    grid = np.array([sorted(ordered[i:i+2]) for i in (0, 2, 4)])
+    x, y, d = grid.transpose(2, 0, 1)
+    sizes = np.sort(d.ravel())
+    cut = 1 + np.argmax(sizes[1:] / sizes[:-1])
+    low, high = sizes[:cut], sizes[cut:]
+    if high[0] < 1.55 * low[-1] or low[-1] > 1.4 * low[0] or high[-1] > 1.3 * high[0]:
+        return None
+    gaps = np.r_[np.diff(x,axis=1).ravel(), np.diff(y,axis=0).ravel()]
+    pitch = np.median(gaps)
+    if gaps.min() < .75*pitch or gaps.max() > 1.3*pitch or not .3*pitch <= high[-1] <= 1.07*pitch:
+        return None
+    if np.ptp(x,axis=0).max() > .18*pitch or np.ptp(y,axis=1).max() > .18*pitch:
+        return None
+    if any(gray.getpixel((round(cx),round(cy))) >= 128 for cx,cy,_ in dots):
+        return None
+    return _render_cell(d >= high[0])
+
+
+def _clean_dark_cell(image):
+    # Retry only rejected images. A dark dot must be dark in all RGB channels.
+    sample = image.convert('RGB')
+    sample.thumbnail((256,256), Image.Resampling.LANCZOS)
+    w,h = sample.size
+    if min(w,h)<36 or not .45 <= w/h <= 1.5:
+        return None
+    rgb = np.asarray(sample)
+    mask = rgb.max(axis=2)<120
+    if not .008 < mask.mean() < .32:
+        return None
+    labels,n = ndimage.label(mask)
+    if n>30:
+        return None
+    boxes = [b for i,b in enumerate(ndimage.find_objects(labels),1)
+             if (labels[b]==i).sum()>=max(5,mask.size*.00065)]
+    if len(boxes)==7:
+        # One isolated side annotation may sit beyond the six dot positions.
+        ordered = sorted(boxes,key=lambda b:b[1].start)
+        for side in (ordered,ordered[::-1]):
+            y,x = side[0]
+            if x.stop-x.start > w*.23 or y.stop-y.start > h*.35:
+                continue
+            rest = side[1:]
+            if x.stop>min(b[1].start for b in rest) and x.start<max(b[1].stop for b in rest):
+                continue
+            clean = mask.copy()
+            clean[y,x] = False
+            cell = _size_cell(Image.fromarray(np.where(clean,0,255).astype('uint8')).convert('RGB'))
+            if cell is not None:
+                return cell
+    # Require dark dots spanning both columns and all three rows on colored charts.
+    if 3<=len(boxes)<=5 and (np.ptp(rgb,axis=2)>60).mean()>.02:
+        clean = Image.fromarray(np.where(mask,0,255).astype('uint8')).convert('RGB')
+        dots = _dot_components(clean)
+        if len(dots)!=len(boxes) or not _has_braille_grid(dots):
+            return None
+        active = np.zeros((3,2),dtype=bool)
+        for x,y,d in dots:
+            i,j=int(3*y/h),int(2*x/w)
+            if abs(x/w-(j+.5)/2)>.12 or abs(y/h-(i+.5)/3)>.12 or active[i,j]:
+                return None
+            active[i,j]=True
+        if active.any(0).all() and active.any(1).all():
+            return _render_cell(active)
+    return None
+
+
 def prepare_input(image):
+    card, valid = _prepare_standard(image)
+    if valid or image.size == (28,28):
+        return card,valid
+    card = _clean_dark_cell(image)
+    return card,card is not None
+
+
+def _prepare_standard(image):
     if image.size == (28,28):
         return None, _visual_braille_check(image)['ok']
     card = extract_card(image)
@@ -173,6 +256,9 @@ def prepare_input(image):
     sample = image.copy()
     sample.thumbnail((256,256), Image.Resampling.LANCZOS)
     w,h = sample.size
+    sized = _size_cell(sample) if .45 <= w/h <= 1.35 else None
+    if sized is not None:
+        return sized, True
     dots = _dot_components(sample)
     if not _has_braille_grid(dots) or not .45 <= w/h <= 1.35:
         return None, False
